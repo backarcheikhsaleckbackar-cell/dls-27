@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>دوري DLS 27</title>
+<style>
+:root{--bg:#eef5ef;--card:#fff;--ink:#10261a;--line:#c6d8ca;--grass:#11703c;--gold:#e9b824}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1d14;--card:#132a1e;--ink:#e8f3ea;--line:#2b4938}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Tahoma,Arial,sans-serif}
+header{background:var(--grass);color:#fff;text-align:center;padding:20px;border-bottom:6px solid var(--gold)}
+h1{margin:0}
+main{max-width:760px;margin:auto;padding:14px}
+textarea,input,select,button{font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+textarea{width:100%;height:200px}
+button{background:var(--grass);color:#fff;cursor:pointer}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);text-align:center;white-space:nowrap}
+th,td{padding:7px;border-bottom:1px solid var(--line)}
+tbody tr:first-child{box-shadow:inset -5px 0 var(--gold);font-weight:bold}
+.match{display:grid;grid-template-columns:1fr 52px 52px 1fr;gap:6px;align-items:center;margin:8px 0}
+.match span:last-child{text-align:left}
+.match input{width:100%;text-align:center}
+</style>
+</head>
+<body>
+<header><h1>دوري DLS 27</h1></header>
+<main>
+<section id="setup">
+<p>اكتب أسماء المشاركين، كل اسم في سطر (من 2 إلى 32):</p>
+<textarea id="names"></textarea>
+<p><button id="start">ابدأ الدوري</button></p>
+<p id="error" role="alert"></p>
+</section>
+<section id="league" hidden>
+<h2>الترتيب</h2>
+<div class="scroll"><table>
+<thead><tr><th>#</th><th>اللاعب</th><th>لعب</th><th>فاز</th><th>تعادل</th><th>خسر</th><th>له</th><th>عليه</th><th>الفارق</th><th>النقاط</th></tr></thead>
+<tbody id="table"></tbody>
+</table></div>
+<h2>المباريات</h2>
+<select id="round" aria-label="الجولة"></select>
+<div id="matches"></div>
+<p id="bye"></p>
+<p><button id="reset">بطولة جديدة</button></p>
+<p id="confirm" hidden>ستُحذف كل النتائج. <button id="yes">نعم، احذف</button> <button id="no">إلغاء</button></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), KEY='dls27';
+let S=null;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+
+function schedule(names){
+  const a=names.map((_,i)=>i); if(a.length%2)a.push(-1);
+  const rounds=[];
+  for(let r=0;r<a.length-1;r++){
+    const m=[];let bye=-1;
+    for(let i=0;i<a.length/2;i++){
+      const h=a[i],g=a[a.length-1-i];
+      if(h<0)bye=g;else if(g<0)bye=h;else m.push({h,g,x:'',y:''});
+    }
+    rounds.push({m,bye});
+    a.splice(1,0,a.pop());
+  }
+  return rounds;
+}
+function standings(){
+  const t=S.names.map(n=>({n,p:0,w:0,d:0,l:0,f:0,a:0,pts:0}));
+  S.rounds.forEach(r=>r.m.forEach(m=>{
+    if(m.x===''||m.y==='')return;
+    [[t[m.h],+m.x,+m.y],[t[m.g],+m.y,+m.x]].forEach(([s,f,a])=>{
+      s.p++;s.f+=f;s.a+=a;
+      if(f>a){s.w++;s.pts+=3}else if(f===a){s.d++;s.pts++}else s.l++;
+    });
+  }));
+  t.sort((p,q)=>q.pts-p.pts||(q.f-q.a)-(p.f-p.a)||q.f-p.f);
+  $('table').replaceChildren(...t.map((s,i)=>{
+    const tr=el('tr','');
+    [i+1,s.n,s.p,s.w,s.d,s.l,s.f,s.a,s.f-s.a,s.pts].forEach(v=>tr.append(el('td',v)));
+    return tr;
+  }));
+}
+function matches(){
+  const r=S.rounds[$('round').value];
+  $('matches').replaceChildren(...r.m.map(m=>{
+    const row=el('div','');row.className='match';
+    const score=k=>{
+      const i=el('input','');i.type='number';i.min=0;i.value=m[k];
+      i.setAttribute('aria-label','أهداف '+S.names[k==='x'?m.h:m.g]);
+      i.oninput=()=>{m[k]=i.value===''?'':String(Math.max(0,Math.floor(+i.value)));save();standings()};
+      return i;
+    };
+    row.append(el('span',S.names[m.h]),score('x'),score('y'),el('span',S.names[m.g]));
+    return row;
+  }));
+  $('bye').textContent=r.bye<0?'':'يرتاح في هذه الجولة: '+S.names[r.bye];
+}
+function show(){
+  $('setup').hidden=!!S;$('league').hidden=!S;$('confirm').hidden=true;
+  if(!S)return;
+  $('round').replaceChildren(...S.rounds.map((_,i)=>{const o=el('option','الجولة '+(i+1));o.value=i;return o}));
+  standings();matches();
+}
+$('start').onclick=()=>{
+  const names=$('names').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  if(names.length<2||names.length>32||new Set(names).size!==names.length){
+    $('error').textContent='أدخل من 2 إلى 32 اسماً دون تكرار.';return;
+  }
+  $('error').textContent='';S={names,rounds:schedule(names)};save();show();
+};
+$('round').onchange=matches;
+$('reset').onclick=()=>$('confirm').hidden=false;
+$('no').onclick=()=>$('confirm').hidden=true;
+$('yes').onclick=()=>{S=null;try{localStorage.removeItem(KEY)}catch(e){}show()};
+show();
+</script>
+</body>
+</html>
